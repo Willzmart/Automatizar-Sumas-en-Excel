@@ -14,6 +14,9 @@ import streamlit as st
 from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, get_column_letter
 
+# Celdas donde va el total por defecto
+TOTALES_DEFECTO = ["O", "P", "Q"]
+
 FECHA = re.compile(r"^\s*\d{1,2}[./-]\d{1,2}[./-]\d{4}")
 
 
@@ -104,8 +107,10 @@ def main():
     hojas = [h.title for h in wb.worksheets]
     hoja = st.selectbox("Hoja", hojas) if len(hojas) > 1 else hojas[0]
     ws = wb[hoja]
-    c_fecha, c_nombre, totales = detectar(ws)
-    letras = [get_column_letter(c) for c in range(1, ws.max_column + 1)]
+    c_fecha, c_nombre, _ = detectar(ws)
+    ult_col = max([ws.max_column]
+                  + [column_index_from_string(x) for x in TOTALES_DEFECTO])
+    letras = [get_column_letter(c) for c in range(1, ult_col + 1)]
     clave = f"{archivo.file_id}-{hoja}"  # reinicia las opciones al cambiar archivo
 
     st.subheader("Columnas")
@@ -116,7 +121,7 @@ def main():
     col_nombre = b.selectbox("Nombres", letras, key=f"n{clave}",
                              index=c_nombre - 1 if c_nombre else None)
     destinos = c.multiselect("Celdas donde va el total", letras, key=f"d{clave}",
-                             default=[get_column_letter(x) for x in totales])
+                             default=TOTALES_DEFECTO)
     if not (col_fecha and col_nombre and destinos):
         st.warning("Elige las columnas que faltan para calcular.")
         return
