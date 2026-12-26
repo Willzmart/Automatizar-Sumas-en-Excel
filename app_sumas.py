@@ -5,6 +5,7 @@ Ejecutar:  python -m streamlit run app_sumas.py
 """
 import re
 from collections import Counter
+from copy import copy
 from datetime import date
 from io import BytesIO
 from pathlib import Path
@@ -50,8 +51,12 @@ def detectar(ws):
     return c_fecha, c_nombre, totales
 
 
-def procesar(contenido, hoja, col_fecha, col_nombre, sumas, es_xlsm=False):
-    """sumas = {columna donde va el total: columna que se suma}."""
+def procesar(contenido, hoja, col_fecha, col_nombre, col_dni, sumas,
+             es_xlsm=False):
+    """Suma cada bloque y repite el DNI en sus filas de fechas.
+
+    sumas = {columna donde va el total: columna que se suma}.
+    """
     wb = load_workbook(BytesIO(contenido), keep_vba=es_xlsm)
     ws = wb[hoja]
     valores = load_workbook(BytesIO(contenido), data_only=True)[hoja]
@@ -68,13 +73,25 @@ def procesar(contenido, hoja, col_fecha, col_nombre, sumas, es_xlsm=False):
         elif not vacia(ws.cell(fila, n_col).value):
             bloques.append([fila, None, None])
 
-    resumen, omitidos, textos = [], [], 0
+    resumen, omitidos, sin_dni, textos = [], [], [], 0
     for fila, ini, fin in bloques:
         nombre = str(ws.cell(fila, n_col).value).strip()
         if ini is None:
             omitidos.append(f"Fila {fila}: {nombre}")
             continue
-        registro = {"Trabajador": nombre, "Filas sumadas": fin - ini + 1}
+        origen_dni = ws[f"{col_dni}{fila}"]
+        dni = valores[f"{col_dni}{fila}"].value
+        if vacia(dni):
+            sin_dni.append(nombre)
+        else:
+            for f in range(ini, fin + 1):
+                celda = ws[f"{col_dni}{f}"]
+                if vacia(celda.value):  # no pisa datos existentes
+                    celda.value = dni
+                    celda.number_format = origen_dni.number_format
+                    celda.alignment = copy(origen_dni.alignment)
+        registro = {"DNI": "" if vacia(dni) else str(dni), "Trabajador": nombre,
+                    "Filas sumadas": fin - ini + 1}
         for destino, origen in sumas.items():
             ws[f"{destino}{fila}"] = f"=SUM({origen}{ini}:{origen}{fin})"
             datos = [valores[f"{origen}{f}"].value for f in range(ini, fin + 1)]
@@ -85,7 +102,7 @@ def procesar(contenido, hoja, col_fecha, col_nombre, sumas, es_xlsm=False):
 
     salida = BytesIO()
     wb.save(salida)
-    return salida.getvalue(), pd.DataFrame(resumen), omitidos, textos
+    return salida.getvalue(), pd.DataFrame(resumen), omitidos, sin_dni, textos
 
 
 def main():
@@ -115,14 +132,16 @@ def main():
 
     st.subheader("Columnas")
     st.caption("Se detectan solas. Corrígelas si alguna no coincide con tu Excel.")
-    a, b, c = st.columns(3)
+    a, b, e, c = st.columns(4)
     col_fecha = a.selectbox("Fechas", letras, key=f"f{clave}",
                             index=c_fecha - 1 if c_fecha else None)
     col_nombre = b.selectbox("Nombres", letras, key=f"n{clave}",
                              index=c_nombre - 1 if c_nombre else None)
+    col_dni = e.selectbox("DNI (se repite en cada fila)", letras, key=f"i{clave}",
+                          index=c_nombre - 2 if c_nombre and c_nombre > 1 else None)
     destinos = c.multiselect("Celdas donde va el total", letras, key=f"d{clave}",
                              default=TOTALES_DEFECTO)
-    if not (col_fecha and col_nombre and destinos):
+    if not (col_fecha and col_nombre and col_dni and destinos):
         st.warning("Elige las columnas que faltan para calcular.")
         return
 
@@ -132,8 +151,8 @@ def main():
                                  index=letras.index(d), key=f"s{d}{clave}")
 
     ruta = Path(archivo.name)
-    datos, tabla, omitidos, textos = procesar(
-        contenido, hoja, col_fecha, col_nombre, sumas,
+    datos, tabla, omitidos, sin_dni, textos = procesar(
+        contenido, hoja, col_fecha, col_nombre, col_dni, sumas,
         ruta.suffix.lower() == ".xlsm")
 
     st.subheader("Resultado")
@@ -146,6 +165,8 @@ def main():
     if ceros:
         st.warning(f"Todos los totales salen en 0 en: {', '.join(ceros)}. "
                    "Revisa qué columna se está sumando.")
+    if sin_dni:
+        st.warning(f"Sin DNI al costado del nombre: {', '.join(sin_dni)}.")
     if textos:
         st.warning(f"{textos} celdas están como texto y Excel no las suma.")
     st.dataframe(tabla, hide_index=True)
