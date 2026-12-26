@@ -53,7 +53,7 @@ def detectar(ws):
 
 def procesar(contenido, hoja, col_fecha, col_nombre, col_dni, sumas,
              es_xlsm=False):
-    """Suma cada bloque y repite el DNI en sus filas de fechas.
+    """Suma cada bloque y repite DNI y nombre en sus filas de fechas.
 
     sumas = {columna donde va el total: columna que se suma}.
     """
@@ -79,17 +79,21 @@ def procesar(contenido, hoja, col_fecha, col_nombre, col_dni, sumas,
         if ini is None:
             omitidos.append(f"Fila {fila}: {nombre}")
             continue
-        origen_dni = ws[f"{col_dni}{fila}"]
         dni = valores[f"{col_dni}{fila}"].value
         if vacia(dni):
             sin_dni.append(nombre)
-        else:
+        # Repite DNI y nombre en cada fila de fechas del trabajador
+        for columna in (col_dni, col_nombre):
+            cabeza = ws[f"{columna}{fila}"]
+            dato = valores[f"{columna}{fila}"].value
+            if vacia(dato):
+                continue
             for f in range(ini, fin + 1):
-                celda = ws[f"{col_dni}{f}"]
+                celda = ws[f"{columna}{f}"]
                 if vacia(celda.value):  # no pisa datos existentes
-                    celda.value = dni
-                    celda.number_format = origen_dni.number_format
-                    celda.alignment = copy(origen_dni.alignment)
+                    celda.value = dato
+                    celda.number_format = cabeza.number_format
+                    celda.alignment = copy(cabeza.alignment)
         registro = {"DNI": "" if vacia(dni) else str(dni), "Trabajador": nombre,
                     "Filas sumadas": fin - ini + 1}
         for destino, origen in sumas.items():
@@ -135,7 +139,7 @@ def main():
     a, b, e, c = st.columns(4)
     col_fecha = a.selectbox("Fechas", letras, key=f"f{clave}",
                             index=c_fecha - 1 if c_fecha else None)
-    col_nombre = b.selectbox("Nombres", letras, key=f"n{clave}",
+    col_nombre = b.selectbox("Nombres (se repite en cada fila)", letras, key=f"n{clave}",
                              index=c_nombre - 1 if c_nombre else None)
     col_dni = e.selectbox("DNI (se repite en cada fila)", letras, key=f"i{clave}",
                           index=c_nombre - 2 if c_nombre and c_nombre > 1 else None)
